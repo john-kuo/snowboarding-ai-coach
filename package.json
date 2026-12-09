@@ -1,0 +1,14 @@
+{
+  "name": "offline-snow-coach",
+  "private": true,
+  "type": "module",
+  "workspaces": ["client", "server", "evals"],
+  "scripts": {
+    "dev": "npm run dev -w server & npm run dev -w client & wait",
+    "build": "npm run build -w client",
+    "start": "npm run build && npm run start -w server",
+    "typecheck": "npm run typecheck -ws",
+    "test": "npm test -w client -w server",
+    "eval": "npm run eval -w evals"
+  }
+}
