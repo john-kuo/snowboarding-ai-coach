@@ -3,7 +3,9 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import rateLimit from "express-rate-limit";
-import { PROMPT_VERSION, parseAsk, type AskParams, type Streamer } from "./coach.js";
+import { PROMPT_VERSION, PROMPT_VERSION_RAG, parseAsk, type AskParams, type Streamer } from "./coach.js";
+import { retrievalQuery } from "./rag/query.js";
+import type { Retriever } from "./rag/types.js";
 import type { Store } from "./store.js";
 
 /** One running Claude call. Retries with the same ID attach to it instead of starting another. */
@@ -11,7 +13,7 @@ class Job extends EventEmitter {
   text = "";
 }
 
-export function createApp({ stream, store }: { stream: Streamer; store: Store }) {
+export function createApp({ stream, store, retriever }: { stream: Streamer; store: Store; retriever?: Retriever }) {
   const app = express();
   const inflight = new Map<string, Job>();
   app.use(express.json({ limit: "64kb" }));
@@ -20,12 +22,24 @@ export function createApp({ stream, store }: { stream: Streamer; store: Store })
     res.set("Cache-Control", "no-store").json({ ok: true, promptVersion: PROMPT_VERSION });
   });
 
+  async function retrieveFor(p: AskParams) {
+    if (!retriever) return undefined;
+    try {
+      return await retriever.retrieve(retrievalQuery(p.messages), { lang: p.lang, level: p.level, k: 5 });
+    } catch (e) {
+      console.error("[retrieve failed, falling back to no-RAG]", e instanceof Error ? e.message : e);
+      return undefined;
+    }
+  }
+
   function start(id: string, params: AskParams): Job {
     const job = new Job();
     inflight.set(id, job);
     void (async () => {
       try {
-        for await (const d of stream(params)) {
+        // Retrieval is best-effort: if the DB is down we still answer, with the plain v1 prompt.
+        const sources = await retrieveFor(params);
+        for await (const d of stream({ ...params, sources })) {
           job.text += d;
           job.emit("delta", d);
         }
@@ -54,7 +68,7 @@ export function createApp({ stream, store }: { stream: Streamer; store: Store })
         "Content-Type": "text/event-stream",
         "Cache-Control": "no-cache, no-transform",
         "X-Accel-Buffering": "no",
-        "X-Prompt-Version": PROMPT_VERSION,
+        "X-Prompt-Version": retriever ? `${PROMPT_VERSION_RAG} (fallback ${PROMPT_VERSION})` : PROMPT_VERSION,
       });
       res.flushHeaders();
       const send = (o: object) => res.write(`data: ${JSON.stringify(o)}\n\n`);

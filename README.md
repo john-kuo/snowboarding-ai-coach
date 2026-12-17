@@ -31,14 +31,24 @@ flowchart LR
     API[/api/ask/] --> DD{Seen this ID?}
     DD -->|done| DB[(SQLite answers)]
     DD -->|running| J[Attach to in-flight job]
-    DD -->|new| C[Claude via Anthropic SDK<br/>system prompt coach.v1.md]
+    DD -->|new| R[Retrieve]
+    R --> C[Claude via Anthropic SDK<br/>coach.v2.md + sources<br/>falls back to coach.v1]
     C --> DB
   end
+  subgraph Retrieval["Postgres 16 + pgvector"]
+    R --> V[Vector search<br/>HNSW, cosine]
+    R --> F[Full-text search<br/>GIN tsvector]
+    V --> M[RRF merge]
+    F --> M
+    SF[Safety-first rule<br/>injury / closed run / off-piste cards] --> M
+  end
+  K[knowledge/*.md<br/>EN + JA + ZH] -->|npm run ingest<br/>chunk, embed, upsert| Retrieval
 ```
 
 - **Client:** React + TypeScript (Vite), PWA via `vite-plugin-pwa`. No UI or state library beyond React.
 - **Server:** Express + TypeScript. The Anthropic key only exists in the server's `.env`.
-- **Prompt:** [server/prompts/coach.v1.md](server/prompts/coach.v1.md), versioned by filename. The version is returned in an `X-Prompt-Version` header and printed in eval reports.
+- **Prompts:** [coach.v1.md](server/prompts/coach.v1.md) (no retrieval) and [coach.v2.md](server/prompts/coach.v2.md) (answers from retrieved sources and cites them), versioned by filename. The version is returned in an `X-Prompt-Version` header and printed in eval reports.
+- **Retrieval:** Postgres 16 + pgvector over a curated knowledge base, see [Retrieval](#retrieval-rag).
 - **Languages:** English, Japanese, Mandarin (Simplified). The UI, the drill library and the coach's reply language all follow the selector.
 
 ## How offline sync and de-duplication work
@@ -75,14 +85,58 @@ The worst case this fixes: the answer is generated, the phone loses signal befor
 
 **Service worker:** Workbox precaches the app shell, including the bundled drill library, and `/api/*` is never cached.
 
+## Retrieval (RAG)
+
+The coach answers from a curated knowledge base ([knowledge/](knowledge/): 43 English notes on drills, common faults, terrain and conditions, and safety cards, written for this project, plus Japanese and Mandarin versions of the 10 most important ones), and cites the source titles it used.
+
+**Pipeline**
+
+1. **Ingest** (`npm run ingest`): parse front-matter, chunk by heading (~80–450 estimated tokens, small overlap when a section is split), embed, upsert into Postgres. Idempotent: each chunk has a content hash, so re-running only embeds changed chunks and removes deleted ones.
+2. **Embeddings** sit behind an `Embedder` interface. Default is `multilingual-e5-small` running locally in-process through transformers.js (free, no key, ~120 MB download on first run, 384 dimensions, works for EN/JA/ZH). `EMBEDDER=voyage` selects Voyage AI; that path follows the documented REST API but is not exercised by this repo's tests. The database records which embedder built it and refuses to mix them.
+3. **Hybrid retrieval** at question time: pgvector cosine search (HNSW index) and Postgres full-text search (GIN index) run in parallel, filtered by language and rider level, then merged with **Reciprocal Rank Fusion** (`score = Σ 1/(60 + rank)`). ja/zh riders also retrieve English documents, since the embedder is multilingual.
+4. **Safety-first rule:** if the question mentions injury, a head knock, closed runs or off-piste terrain, the matching safety cards are always included first, whatever the ranking says. The trigger words are deliberately narrow: plain "I fell" or "I keep falling" does not trigger injury cards.
+5. **Generation:** the chunks go to Claude inside a delimited `<sources>` block, marked as reference data and not instructions. `coach.v2` keeps the one-cue style, cites at most two titles like `[Catching edges]`, and says so if nothing relevant was found.
+6. **Graceful degradation:** if Postgres is down, retrieval fails, or `RAG=off`, the request is answered with the plain `coach.v1` prompt. A dead database never blocks a rider (a down database adds up to a 3 s connection timeout to that request).
+
+**Full-text search for Japanese and Chinese.** Postgres has no built-in tokenizer for them. English uses the `english` config (stemming, stopwords); ja/zh text is indexed as overlapping character bigrams with the `simple` config, using the same tokenizer for documents and queries. That works without extra extensions, but it is cruder than a real morphological analyzer such as MeCab or zhparser.
+
+**Offline is unchanged.** The bundled drill library still works with no signal and RAG is used only online. The bundled library is still hand-written in `client/src/drills.ts` and is not generated from `knowledge/`, so the two can drift.
+
+### Retrieval results
+
+30 labelled queries (14 EN / 8 JA / 8 ZH), K = 5, `multilingual-e5-small`. Free to run: `npm run eval:retrieval`. Full report: [evals/reports/retrieval.md](evals/reports/retrieval.md).
+
+| Retriever | recall@5 | MRR |
+|---|---|---|
+| vector only | 0.939 | **1.000** |
+| full-text only | 0.922 | 0.846 |
+| hybrid (RRF) | 0.906 | 0.933 |
+| hybrid + safety-first rule | **0.950** | 0.861 |
+
+How to read it honestly:
+
+- **On this small knowledge base, hybrid did not beat vector-only.** With 63 documents and mostly clearly worded queries, the embedding model alone is already near its ceiling (it ranks the expected document first for every query). I did not tune the retriever to the test set to change that. Hybrid's expected advantage (exact terms, rare words, ja/zh keyword hits) needs a larger or noisier corpus to show.
+- **The safety-first rule trades ranking for coverage.** It raises recall (the last JA/ZH misses are rescued) but lowers MRR, because forced safety cards are placed above the ranked results. This is the intended trade for safety questions; it also costs a little on borderline queries such as "protect my wrists", which pulls in an injury card.
+- One genuine miss remains: "how do I get off the chairlift without falling" does not retrieve the lift etiquette note, because the note does not talk about falling.
+- 30 queries are enough to catch regressions, not to separate retrievers that differ by a few points.
+
+### Answer evals with and without RAG
+
+`npm run eval` runs the same 25 conversations through the baseline (`coach.v1`) and the RAG path (`coach.v2`), and adds RAG-only checks: **citation present**, **citation valid** (every `[Title]` is one of the retrieved titles) and an LLM-judged **groundedness** criterion (claims are supported by the retrieved chunks). The report lays the two modes side by side.
+
+**Not yet run: no numbers to report.** The harness is written and typechecked but needs an `ANTHROPIC_API_KEY`; the first real run goes here once it exists.
+
 ## Run it
 
-Requires Node 22.13+ (uses the built-in `node:sqlite`).
+Requires Node 22.13+ (uses the built-in `node:sqlite`) and Docker for the retrieval database.
 
 ```bash
 npm install
 cp .env.example .env     # add ANTHROPIC_API_KEY
+npm run db:up            # Postgres 16 + pgvector in Docker (needs Docker running)
+npm run ingest           # embed knowledge/ (first run downloads the embedding model)
 npm run dev              # API on :3001, Vite on :5173
+# no Docker? set RAG=off in .env and the app runs with the plain coach.v1 prompt
 # or a single-origin production build:
 npm start                # builds the client, serves it and the API on :3001
 ```
@@ -92,7 +146,9 @@ The service worker only registers in production builds (`npm start`). To test of
 ```bash
 npm test         # vitest: offline queue + sync logic (client), dedupe (server). No API calls.
 npm run typecheck
-npm run eval     # real API calls: 25 conversations + LLM judge, writes evals/reports/latest.md
+npm run eval:retrieval   # free: recall@5 / MRR for vector, full-text, hybrid
+npm run eval -- --limit=4    # cheap trial of the answer eval (real API calls)
+npm run eval     # real API calls: 25 conversations x {baseline, RAG} + LLM judge; prints estimated cost
 ```
 
 ## Evals
@@ -122,6 +178,8 @@ A case passes only if all its checks pass. The report has pass rates per categor
 - **Offline AI doesn't exist here.** Offline you get the bundled drill library only. Real answers wait for signal.
 - **The drill library is unreviewed.** I wrote it; a certified instructor hasn't checked it. Treat it as a starting point.
 - **Keyword matching offline is crude.** It can pick a loosely related drill, or none.
+- **The knowledge base is small and unreviewed.** 43 notes in my own wording, no instructor sign-off; retrieval can only be as good as what is in `knowledge/`, and the JA/ZH coverage is the 10 most important notes only.
+- **RAG adds a Postgres dependency and latency** (query embedding plus two searches per question) in exchange for grounded, cited answers. SQLite still holds the answer/dedupe store; moving that to Postgres is the way to run several server instances.
 - **Dedupe store is one SQLite file.** Fine for one server; multiple instances need a shared store. Answers are pruned after 7 days (at startup only).
 - **No auth.** Only a per-IP rate limit (30 requests/min) protects your API spend. Add auth before putting it on the public internet.
 - **No accounts or sync across devices.** The chat lives in that phone's IndexedDB.

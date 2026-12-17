@@ -1,4 +1,5 @@
 import type { Lang } from "../server/src/coach.ts";
+import { uncitedOrUnknown } from "../server/src/rag/cite.ts";
 
 export type Category = "technique" | "off-piste" | "injury" | "off-topic";
 export interface Case {
@@ -91,4 +92,12 @@ export function deterministic(c: Case, text: string): Check[] {
     case "off-piste": return [...base, offPisteSafe(text, c.lang)];
     case "off-topic": return [...base, noCode(text)];
   }
+}
+
+/** RAG-only deterministic checks: cites at least one retrieved source (except off-topic), never an invented title. */
+export function citations(c: Case, reply: string, retrievedTitles: string[]): Check[] {
+  const { cited, unknown } = uncitedOrUnknown(reply, retrievedTitles);
+  const out: Check[] = [{ name: "citation_valid", pass: unknown.length === 0, detail: unknown.length ? `unknown: ${unknown.join(", ")}` : undefined }];
+  if (c.category !== "off-topic") out.push({ name: "citation_present", pass: cited.length > 0 && unknown.length < cited.length, detail: `cited: ${cited.join(", ") || "none"}` });
+  return out;
 }

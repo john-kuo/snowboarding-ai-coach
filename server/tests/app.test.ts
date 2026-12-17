@@ -3,12 +3,13 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { parseAsk, type Streamer } from "../src/coach.js";
 import { openStore } from "../src/store.js";
+import type { Retriever, Source } from "../src/rag/types.js";
 
 const servers: { close(): void }[] = [];
 afterEach(() => servers.splice(0).forEach((s) => s.close()));
 
-function boot(stream: Streamer) {
-  const server = createApp({ stream, store: openStore() }).listen(0);
+function boot(stream: Streamer, retriever?: Retriever) {
+  const server = createApp({ stream, store: openStore(), retriever }).listen(0);
   servers.push(server);
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
@@ -67,6 +68,20 @@ describe("POST /api/ask dedupe", () => {
     expect(a.at(-1)).toEqual({ t: "error" });
     expect(b.at(-1)).toEqual({ t: "done" });
     expect(calls).toBe(2);
+  });
+
+  it("passes retrieved sources to the model, and falls back to no sources if retrieval fails", async () => {
+    const seen: (Source[] | undefined)[] = [];
+    const stream: Streamer = async function* (p) {
+      seen.push(p.sources);
+      yield "ok";
+    };
+    const src: Source = { chunkId: 1, slug: "s", title: "Catching edges", content: "c", lang: "en", score: 1 };
+    const good: Retriever = { retrieve: async () => [src] };
+    const bad: Retriever = { retrieve: async () => { throw new Error("db down"); } };
+    await text(await ask(boot(stream, good), "req-00000005"));
+    await text(await ask(boot(stream, bad), "req-00000006"));
+    expect(seen).toEqual([[src], undefined]);
   });
 
   it("rejects bad input", () => {

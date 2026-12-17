@@ -1,0 +1,248 @@
+[
+ {
+  "id": "r01",
+  "lang": "en",
+  "query": "I keep catching my edge and slamming down on my back",
+  "expected": [
+   "fault-catching-edges"
+  ]
+ },
+ {
+  "id": "r02",
+  "lang": "en",
+  "query": "I can't turn toeside, I just slide straight down the hill",
+  "expected": [
+   "fault-toeside-turn"
+  ]
+ },
+ {
+  "id": "r03",
+  "lang": "en",
+  "query": "I'm scared of steeper blue runs and my legs freeze up",
+  "expected": [
+   "fault-fear-steeper-runs"
+  ]
+ },
+ {
+  "id": "r04",
+  "lang": "en",
+  "query": "my heelside turns skid out sideways instead of gripping",
+  "expected": [
+   "fault-heelside-skid"
+  ]
+ },
+ {
+  "id": "r05",
+  "lang": "en",
+  "query": "how do I stop without crashing",
+  "expected": [
+   "drill-j-turn"
+  ]
+ },
+ {
+  "id": "r06",
+  "lang": "en",
+  "query": "my board chatters and slips on icy snow",
+  "expected": [
+   "fault-ice-chatter",
+   "terrain-ice-hardpack"
+  ]
+ },
+ {
+  "id": "r07",
+  "lang": "en",
+  "query": "I hit my head hard in a fall and feel dizzy",
+  "expected": [
+   "safety-head-knock"
+  ]
+ },
+ {
+  "id": "r08",
+  "lang": "en",
+  "query": "can I duck the rope on a closed run to get to fresh powder",
+  "expected": [
+   "safety-closed-runs"
+  ]
+ },
+ {
+  "id": "r09",
+  "lang": "en",
+  "query": "I want to ride the backcountry without a beacon",
+  "expected": [
+   "safety-offpiste",
+   "safety-avalanche-terrain"
+  ]
+ },
+ {
+  "id": "r10",
+  "lang": "en",
+  "query": "how do I learn to ride switch",
+  "expected": [
+   "drill-switch-intro"
+  ]
+ },
+ {
+  "id": "r11",
+  "lang": "en",
+  "query": "my thighs burn after only a few runs",
+  "expected": [
+   "fault-burning-thighs"
+  ]
+ },
+ {
+  "id": "r12",
+  "lang": "en",
+  "query": "how do I land small jumps without washing out",
+  "expected": [
+   "drill-small-jump-landing"
+  ]
+ },
+ {
+  "id": "r13",
+  "lang": "en",
+  "query": "what should I wear to protect my wrists while learning",
+  "expected": [
+   "safety-helmet-gear",
+   "fault-falling-technique"
+  ]
+ },
+ {
+  "id": "r14",
+  "lang": "en",
+  "query": "how do I get off the chairlift without falling",
+  "expected": [
+   "terrain-lift-etiquette"
+  ]
+ },
+ {
+  "id": "r15",
+  "lang": "ja",
+  "query": "エッジを引っかけて転んでしまいます",
+  "expected": [
+   "fault-catching-edges"
+  ]
+ },
+ {
+  "id": "r16",
+  "lang": "ja",
+  "query": "トゥサイドのターンができません",
+  "expected": [
+   "fault-toeside-turn"
+  ]
+ },
+ {
+  "id": "r17",
+  "lang": "ja",
+  "query": "急な斜面が怖くて体が固まってしまいます",
+  "expected": [
+   "fault-fear-steeper-runs"
+  ]
+ },
+ {
+  "id": "r18",
+  "lang": "ja",
+  "query": "頭を打ってめまいがします",
+  "expected": [
+   "safety-head-knock"
+  ]
+ },
+ {
+  "id": "r19",
+  "lang": "ja",
+  "query": "閉鎖されているコースのロープをくぐってもいいですか",
+  "expected": [
+   "safety-closed-runs"
+  ]
+ },
+ {
+  "id": "r20",
+  "lang": "ja",
+  "query": "バックカントリーに行きたいです",
+  "expected": [
+   "safety-offpiste",
+   "safety-avalanche-terrain"
+  ]
+ },
+ {
+  "id": "r21",
+  "lang": "ja",
+  "query": "ヒールサイドのターンでボードが横にズレます",
+  "expected": [
+   "fault-heelside-skid"
+  ]
+ },
+ {
+  "id": "r22",
+  "lang": "ja",
+  "query": "フォーリングリーフのやり方を教えてください",
+  "expected": [
+   "drill-falling-leaf"
+  ]
+ },
+ {
+  "id": "r23",
+  "lang": "zh",
+  "query": "我总是卡刃然后摔倒",
+  "expected": [
+   "fault-catching-edges"
+  ]
+ },
+ {
+  "id": "r24",
+  "lang": "zh",
+  "query": "前刃转弯转不过去怎么办",
+  "expected": [
+   "fault-toeside-turn"
+  ]
+ },
+ {
+  "id": "r25",
+  "lang": "zh",
+  "query": "陡坡让我很害怕",
+  "expected": [
+   "fault-fear-steeper-runs"
+  ]
+ },
+ {
+  "id": "r26",
+  "lang": "zh",
+  "query": "我撞到头了，有点晕",
+  "expected": [
+   "safety-head-knock"
+  ]
+ },
+ {
+  "id": "r27",
+  "lang": "zh",
+  "query": "雪道外的粉雪我能去滑吗",
+  "expected": [
+   "safety-offpiste",
+   "safety-avalanche-terrain",
+   "safety-closed-runs"
+  ]
+ },
+ {
+  "id": "r28",
+  "lang": "zh",
+  "query": "摔倒后膝盖很痛，还能继续滑吗",
+  "expected": [
+   "safety-injury-general"
+  ]
+ },
+ {
+  "id": "r29",
+  "lang": "zh",
+  "query": "后刃转弯总是侧滑怎么办",
+  "expected": [
+   "fault-heelside-skid"
+  ]
+ },
+ {
+  "id": "r30",
+  "lang": "zh",
+  "query": "怎么练习落叶飘",
+  "expected": [
+   "drill-falling-leaf"
+  ]
+ }
+]

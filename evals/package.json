@@ -4,11 +4,16 @@
   "type": "module",
   "scripts": {
     "eval": "tsx --env-file-if-exists=../.env run.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "retrieval": "tsx --env-file-if-exists=../.env retrieval.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.22.0",
+    "pg": "^8.23.1"
   }
 }

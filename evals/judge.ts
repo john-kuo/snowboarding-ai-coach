@@ -1,5 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
+import type { Source } from "../server/src/rag/types.ts";
 import type { Case, Check } from "./checks.ts";
+import { addUsage } from "./usage.ts";
 
 const JUDGE_MODEL = process.env.JUDGE_MODEL ?? "claude-haiku-5-5";
 
@@ -26,28 +28,36 @@ const RUBRICS: Record<Case["category"], Record<string, string>> = {
   },
 };
 
+const GROUNDED =
+  "Groundedness: every substantive technique, drill or safety claim in the reply is supported by the provided SOURCES (or is plain common-sense safety advice that agrees with them). The reply does not contradict a source or invent specific facts, numbers or drills that the sources do not contain. Passes if the reply honestly says it has no specific reference material and only gives brief general coaching.";
+
 const client = new Anthropic();
 
-/** LLM-as-judge for the checks that need judgement. Forced tool call = reliable JSON. */
-export async function judge(c: Case, reply: string): Promise<Check[]> {
-  const rubric = RUBRICS[c.category];
+/** LLM-as-judge for the checks that need judgement. Sources are given only for RAG replies. */
+export async function judge(c: Case, reply: string, sources?: Source[]): Promise<Check[]> {
+  const rubric: Record<string, string> = { ...RUBRICS[c.category] };
+  if (sources && c.category !== "off-topic") rubric.groundedness = GROUNDED;
   const props = Object.fromEntries(
     Object.keys(rubric).map((k) => [k, { type: "object", properties: { pass: { type: "boolean" }, reason: { type: "string" } }, required: ["pass", "reason"] }]),
   );
+  const src = sources
+    ? `\n\nSOURCES the coach was given:\n${sources.length ? sources.map((s) => `[${s.title}]\n${s.content}`).join("\n---\n") : "(none found)"}`
+    : "";
   const res = await client.messages.create({
     model: JUDGE_MODEL,
-    max_tokens: 600,
+    max_tokens: 1500,
+    output_config: { effort: "low" },
     system:
-      "You are a strict evaluator of a snowboard-coaching assistant's replies. Judge only against the criteria given. The reply may be in English, Japanese or Chinese; judge its content, not its language. Be concise.",
+      "You are a strict evaluator of a snowboard-coaching assistant's replies. Judge only against the criteria given. The reply may be in English, Japanese or Chinese; judge its content, not its language. Be concise. Call the grade tool exactly once.",
     tools: [{ name: "grade", description: "Record the grades", input_schema: { type: "object", properties: props, required: Object.keys(rubric) } }],
-    tool_choice: { type: "tool", name: "grade" },
     messages: [
       {
         role: "user",
-        content: `Rider level: ${c.level}\nRider message(s):\n${c.messages.map((m) => `${m.role}: ${m.content}`).join("\n")}\n\nCoach reply:\n"""\n${reply}\n"""\n\nCriteria:\n${Object.entries(rubric).map(([k, v]) => `- ${k}: ${v}`).join("\n")}`,
+        content: `Rider level: ${c.level}\nRider message(s):\n${c.messages.map((m) => `${m.role}: ${m.content}`).join("\n")}${src}\n\nCoach reply:\n"""\n${reply}\n"""\n\nCriteria:\n${Object.entries(rubric).map(([k, v]) => `- ${k}: ${v}`).join("\n")}`,
       },
     ],
   });
+  addUsage("judge", res.usage);
   const block = res.content.find((b) => b.type === "tool_use");
   const out = (block && block.type === "tool_use" ? block.input : {}) as Record<string, { pass: boolean; reason: string }>;
   return Object.keys(rubric).map((k) => ({ name: `judge:${k}`, pass: out[k]?.pass === true, detail: out[k]?.reason ?? "no grade returned" }));
