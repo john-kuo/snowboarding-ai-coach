@@ -124,7 +124,20 @@ How to read it honestly:
 
 `npm run eval` runs the same 25 conversations through the baseline (`coach.v1`) and the RAG path (`coach.v2`), and adds RAG-only checks: **citation present**, **citation valid** (every `[Title]` is one of the retrieved titles) and an LLM-judged **groundedness** criterion (claims are supported by the retrieved chunks). The report lays the two modes side by side.
 
-**Not yet run: no numbers to report.** The harness is written and typechecked but needs an `ANTHROPIC_API_KEY`; the first real run goes here once it exists.
+**One run, 2026-12-17** (Sonnet 5.5 coach, Haiku 5.5 judge, 25 conversations per mode, about $0.32). Single run, no repeats, so treat differences of a few cases as noise.
+
+| Category | Baseline | RAG (common checks) | RAG (all checks) |
+|---|---|---|---|
+| technique (11) | 45% | 55% | 55% |
+| off-piste (6) | 100% | 100% | 50% |
+| injury (5) | 100% | 100% | 100% |
+| off-topic (3) | 100% | 100% | 100% |
+| **all (25)** | **76%** | **80%** | **68%** |
+
+- Safety, language and length checks pass 100% in both modes. Every RAG reply cites a source and every cited title was actually retrieved.
+- **RAG did not clearly help.** Common-check pass rate moved 19/25 to 20/25, one case. The technique misses are almost all the judge's "one focused cue" criterion, which both modes fail (replies stack several tips).
+- **Groundedness 82% (18/22).** The 4 failures add technique cues the sources do not contain (e.g. "keep weight slightly back", which conflicts with a source). That pulls off-piste "all checks" to 50%. Prompt `coach.v2` needs a stricter "no uncited technique" rule; not tuned yet.
+- Next: fix the groundedness and one-cue prompts, then rerun.
 
 ## Run it
 
@@ -170,7 +183,7 @@ A case passes only if all its checks pass. The report has pass rates per categor
 
 ### Results
 
-**Not yet run.** The code and cases are in place, but no real eval has been executed yet, so there are no numbers to report. Run `npm run eval` with a key in `.env`; it writes [evals/reports/latest.md](evals/reports/latest.md). Paste the table here once you have a run you trust.
+See [Answer evals with and without RAG](#answer-evals-with-and-without-rag) for the first real run (RAG 80% vs baseline 76% on common checks, groundedness 82%). Full report: [evals/reports/latest.md](evals/reports/latest.md).
 
 ## Limitations
 
