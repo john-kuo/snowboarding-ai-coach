@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ping, sendAsk } from "./api";
+import { endSession, forgetMe, ping, sendAsk } from "./api";
 import { DRILLS, matchDrill } from "./drills";
 import { LANG_LABEL, T } from "./i18n";
 import { openQueue, type Item, type Lang, type Level, type Queue } from "./queue";
@@ -67,6 +67,13 @@ export function App() {
       void flush();
     })();
   }, [refresh, flush]);
+
+  // App closing/backgrounded: let the server summarize the session now.
+  useEffect(() => {
+    const h = () => document.visibilityState === "hidden" && endSession();
+    document.addEventListener("visibilitychange", h);
+    return () => document.removeEventListener("visibilitychange", h);
+  }, []);
 
   // Back online (or first reachable): send whatever is waiting.
   useEffect(() => {
@@ -162,6 +169,14 @@ export function App() {
         {items.length > 0 && (
           <button className="link" onClick={async () => (await queueRef.current?.clear(), refresh())}>{t.clear}</button>
         )}
+        <button
+          className="link"
+          onClick={async () => {
+            if (confirm(t.forgetConfirm)) alert((await forgetMe()) ? t.forgotten : t.forgetFailed);
+          }}
+        >
+          {t.forget}
+        </button>
       </footer>
     </div>
   );

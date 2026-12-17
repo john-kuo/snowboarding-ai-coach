@@ -1,5 +1,31 @@
 import { PermanentError, type Send } from "./sync";
 
+const uuid = () => crypto.randomUUID();
+/** Anonymous rider ID: random, lives only in this browser, tied to no account or personal data. */
+export const riderId = () => localStorage.getItem("riderId") ?? (localStorage.setItem("riderId", uuid()), localStorage.getItem("riderId")!);
+/** One session per tab/app open. */
+const sessionId = () => sessionStorage.getItem("sessionId") ?? (sessionStorage.setItem("sessionId", uuid()), sessionStorage.getItem("sessionId")!);
+
+/** Tell the server the session is over so it can summarize now. Best effort: the server also sweeps idle sessions. */
+export function endSession() {
+  if (!sessionStorage.getItem("sessionId")) return;
+  navigator.sendBeacon("/api/session/end", new Blob([JSON.stringify({ riderId: riderId(), sessionId: sessionId() })], { type: "application/json" }));
+  sessionStorage.removeItem("sessionId");
+}
+
+/** Delete everything the server holds for this rider, then start a fresh anonymous identity. */
+export async function forgetMe(): Promise<boolean> {
+  try {
+    const r = await fetch("/api/rider", { method: "DELETE", headers: { "x-rider-id": riderId() } });
+    if (!r.ok) return false;
+    localStorage.removeItem("riderId");
+    sessionStorage.removeItem("sessionId");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const STALL_MS = 20_000;
 
 /** POST /api/ask and read the SSE stream. Same item.id on every retry = server never double-answers. */
@@ -17,6 +43,8 @@ export const sendAsk: Send = async (item, history, onDelta) => {
       signal: ctl.signal,
       body: JSON.stringify({
         id: item.id,
+        riderId: riderId(),
+        sessionId: sessionId(),
         lang: item.lang,
         level: item.level,
         lowBandwidth: item.lowBandwidth,

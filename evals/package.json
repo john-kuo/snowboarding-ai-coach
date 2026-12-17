@@ -5,7 +5,9 @@
   "scripts": {
     "eval": "tsx --env-file-if-exists=../.env run.ts",
     "typecheck": "tsc --noEmit",
-    "retrieval": "tsx --env-file-if-exists=../.env retrieval.ts"
+    "retrieval": "tsx --env-file-if-exists=../.env retrieval.ts",
+    "memory": "tsx --env-file-if-exists=../.env memory.ts",
+    "smoke": "tsx --env-file-if-exists=../.env smoke-memory.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

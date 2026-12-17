@@ -34,6 +34,8 @@ flowchart LR
     DD -->|new| R[Retrieve]
     R --> C[Claude via Anthropic SDK<br/>coach.v2.md + sources<br/>falls back to coach.v1]
     C --> DB
+    API -->|rider ID + session ID| MEM[Recall memory]
+    MEM --> C
   end
   subgraph Retrieval["Postgres 16 + pgvector"]
     R --> V[Vector search<br/>HNSW, cosine]
@@ -42,12 +44,19 @@ flowchart LR
     F --> M
     SF[Safety-first rule<br/>injury / closed run / off-piste cards] --> M
   end
+  subgraph Memory["Rider memory (same Postgres)"]
+    MEM --> FA[Rider facts<br/>embedded, top-k + all injuries]
+    MEM --> SS[Last 3 session summaries]
+    SUM[Haiku: summarize + extract facts<br/>on session end or 30 min idle] --> FA
+    SUM --> SS
+  end
   K[knowledge/*.md<br/>EN + JA + ZH] -->|npm run ingest<br/>chunk, embed, upsert| Retrieval
 ```
 
 - **Client:** React + TypeScript (Vite), PWA via `vite-plugin-pwa`. No UI or state library beyond React.
 - **Server:** Express + TypeScript. The Anthropic key only exists in the server's `.env`.
 - **Prompts:** [coach.v1.md](server/prompts/coach.v1.md) (no retrieval) and [coach.v2.md](server/prompts/coach.v2.md) (answers from retrieved sources and cites them), versioned by filename. The version is returned in an `X-Prompt-Version` header and printed in eval reports.
+- **Rider memory:** tiered, see [Rider memory](#rider-memory). Prompt `coach.v3.md` is used only when the rider has memory; otherwise v2, then v1.
 - **Retrieval:** Postgres 16 + pgvector over a curated knowledge base, see [Retrieval](#retrieval-rag).
 - **Languages:** English, Japanese, Mandarin (Simplified). The UI, the drill library and the coach's reply language all follow the selector.
 
@@ -139,6 +148,29 @@ How to read it honestly:
 - **Groundedness 82% (18/22).** The 4 failures add technique cues the sources do not contain (e.g. "keep weight slightly back", which conflicts with a source). That pulls off-piste "all checks" to 50%. Prompt `coach.v2` needs a stricter "no uncited technique" rule; not tuned yet.
 - Next: fix the groundedness and one-cue prompts, then rerun.
 
+## Rider memory
+
+Three tiers, so a returning rider doesn't start from zero and the prompt stays small.
+
+| Tier | What | Where | In the prompt |
+|---|---|---|---|
+| Working | the current conversation (last 6 turns) | client IndexedDB, sent per request | always |
+| Session summaries | ~60 words per past session | Postgres `session_summaries` | the latest 3 |
+| Rider profile | atomic facts: level, injury, goal, gear, fear, preference | Postgres `rider_facts`, embedded (same e5 model) | top 5 by relevance to the question, **plus every injury** |
+
+- **Writing memory.** Each answered turn stores the session transcript. When the app is backgrounded the client calls `POST /api/session/end`; a sweep every 5 minutes also closes sessions idle for 30 minutes. One Haiku call turns the transcript into a summary and facts, **then the transcript is deleted**. A fact that is ≥0.9 cosine-similar to an existing fact of the same kind updates it instead of adding a duplicate. A rider keeps at most 100 facts.
+- **Context assembly** ([assemble.ts](server/src/memory/assemble.ts)) is a pure function with a 1,500-token memory budget. Over budget it drops the oldest summaries first, then the least relevant facts. Injury facts are never dropped, even over budget.
+- **Anonymous identity.** The browser generates a random UUID (`riderId`) in localStorage. No account, no personal data. Anyone who holds the ID can read that rider's memory through the coach, so it is a secret: treat it like a password. Clearing browser storage orphans the memory.
+- **Forget me.** The button calls `DELETE /api/rider` with `x-rider-id` and deletes facts, summaries and any pending transcript for that rider, then the browser makes a new ID.
+- **Safety.** Memory is wrapped in `<memory>` tags and the prompt says it is data, not instructions. Tag characters are stripped from stored text, and the extractor is told to record only facts the rider states about themselves. Memory can't override the safety rules, and a remembered injury makes the coach more cautious, never less.
+- **Failure modes.** If Postgres is down or recall errors, the question is answered without memory (v2/v1). Memory is online-only; offline behaviour is unchanged.
+- **Tests.** Unit tests cover assembly order and the budget, injury-never-dropped, tag stripping, prompt selection, rider isolation, forget-me, and fallback when recall throws. `evals/smoke-memory.ts` runs the whole pipeline (touch, end, dedupe, idle sweep, forget) against real Postgres with a fake summarizer, free.
+- **Eval.** `npm run eval:memory -- --dry` (free) seeds 10 multi-session scenarios and checks what recall returns, including that "forget me" and other riders' memory leave nothing behind. `npm run eval:memory` (paid) also answers each scenario with and without memory and judges it.
+
+### Memory results
+
+Recall check (free, real Postgres + pgvector): **10/10**. See [evals/reports/memory-recall.md](evals/reports/memory-recall.md). The answer-quality comparison (with vs without memory) is **not yet run**.
+
 ## Run it
 
 Requires Node 22.13+ (uses the built-in `node:sqlite`) and Docker for the retrieval database.
@@ -195,6 +227,7 @@ See [Answer evals with and without RAG](#answer-evals-with-and-without-rag) for 
 - **RAG adds a Postgres dependency and latency** (query embedding plus two searches per question) in exchange for grounded, cited answers. SQLite still holds the answer/dedupe store; moving that to Postgres is the way to run several server instances.
 - **Dedupe store is one SQLite file.** Fine for one server; multiple instances need a shared store. Answers are pruned after 7 days (at startup only).
 - **No auth.** Only a per-IP rate limit (30 requests/min) protects your API spend. Add auth before putting it on the public internet.
+- **Memory is per browser.** The anonymous rider ID lives in localStorage, so memory doesn't follow you to another device, and anyone with that ID can reach the memory. The summarizer is an LLM and can extract a wrong fact; the rider can delete everything with Forget me, but can't yet edit single facts.
 - **No accounts or sync across devices.** The chat lives in that phone's IndexedDB.
 - **Icon is SVG only.** Some browsers want PNG icons for the install prompt.
 - **The eval is a small smoke test.** 25 hand-written cases, non-deterministic model, and a judge model that can be wrong. Deterministic keyword checks can both miss good answers and pass bad ones.

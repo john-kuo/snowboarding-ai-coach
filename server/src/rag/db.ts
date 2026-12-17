@@ -11,8 +11,10 @@ export const vec = (v: number[]) => `[${v.join(",")}]`;
 
 /** Apply migrations, sizing the vector column to the embedder. Records the embedder so we never mix models. */
 export async function migrate(pool: pg.Pool, embedder: Embedder) {
-  const sql = readFileSync(fileURLToPath(new URL("../../migrations/001_rag.sql", import.meta.url)), "utf8");
-  await pool.query(sql.replaceAll("{{DIM}}", String(embedder.dim)));
+  for (const f of ["001_rag.sql", "002_memory.sql"]) {
+    const sql = readFileSync(fileURLToPath(new URL(`../../migrations/${f}`, import.meta.url)), "utf8");
+    await pool.query(sql.replaceAll("{{DIM}}", String(embedder.dim)));
+  }
   const cur = await pool.query("select value from rag_meta where key = 'embedder'");
   if (cur.rows[0] && cur.rows[0].value !== embedder.name)
     throw new Error(

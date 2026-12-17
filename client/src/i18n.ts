@@ -23,6 +23,10 @@ const en = {
   coach: "Coach",
   empty: "Ask a question. With no signal you still get the drills below.",
   clear: "Clear chat",
+  forget: "Forget me",
+  forgetConfirm: "Delete everything the coach remembers about you?",
+  forgotten: "Done. The coach no longer remembers you.",
+  forgetFailed: "Couldn't reach the server. Try again with signal.",
   disclaimer: "Not a replacement for an instructor. Respect closed runs and ski patrol.",
 };
 type Strings = typeof en;
@@ -48,6 +52,10 @@ const ja: Strings = {
   coach: "コーチ",
   empty: "質問してみましょう。電波がなくても下のドリルを使えます。",
   clear: "履歴を消去",
+  forget: "記憶を消す",
+  forgetConfirm: "コーチが覚えているあなたの情報をすべて削除しますか？",
+  forgotten: "削除しました。コーチはあなたの情報を覚えていません。",
+  forgetFailed: "サーバーに接続できません。電波のある所でもう一度お試しください。",
   disclaimer: "インストラクターの代わりにはなりません。閉鎖コースとパトロールの指示を守ってください。",
 };
 
@@ -72,6 +80,10 @@ const zh: Strings = {
   coach: "教练",
   empty: "提个问题吧。没有信号时也可以使用下方的练习。",
   clear: "清除记录",
+  forget: "忘记我",
+  forgetConfirm: "删除教练记住的所有关于你的信息？",
+  forgotten: "已删除，教练不再记得你。",
+  forgetFailed: "无法连接服务器，有信号时请重试。",
   disclaimer: "不能替代教练。请遵守封闭雪道和滑雪巡逻队的指示。",
 };
 
