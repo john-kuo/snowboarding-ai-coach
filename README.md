@@ -4,6 +4,12 @@ An AI snowboard coach you can use on the mountain, where phone signal is patchy 
 
 > Built with [Claude Code](https://claude.com/claude-code). Coaching replies come from Claude through the Anthropic SDK.
 
+## Why I built this
+
+> **Draft for John to rewrite in your own words.** I only know what is in this repo, so the personal part is left for you.
+
+I wanted to see what it takes to make an LLM feature trustworthy where the network and the stakes are both unforgiving: a snowboard coach is used on a cold lift with one bar of signal, and bad advice (riding on after a head knock, ducking a rope) can hurt someone. That pushed the interesting engineering into three places: queued, idempotent requests so flaky links never lose or double-charge a question; retrieval with a safety-first rule so the right safety card is always in front of the model; and evals that measure whether a prompt change actually helped, including where it did not. [Add here: why snowboarding, and what you wanted to learn.]
+
 ## The problem
 
 Mountains are bad places for networks. Lift lines and bases have signal; gullies, tree runs and the far side of a ridge often don't. Signal drops mid-request, comes back for ten seconds, then goes again. Cold hands and gloves make retyping a question painful, and a spinner that never resolves is worse than no app.
@@ -133,20 +139,27 @@ How to read it honestly:
 
 `npm run eval` runs the same 25 conversations through the baseline (`coach.v1`) and the RAG path (`coach.v2`), and adds RAG-only checks: **citation present**, **citation valid** (every `[Title]` is one of the retrieved titles) and an LLM-judged **groundedness** criterion (claims are supported by the retrieved chunks). The report lays the two modes side by side.
 
-**One run, 2026-12-17** (Sonnet 5.5 coach, Haiku 5.5 judge, 25 conversations per mode, about $0.32). Single run, no repeats, so treat differences of a few cases as noise.
+Two runs on the same 25 conversations (Sonnet 5.5 coach, Haiku 5.5 judge, about $0.33 each). Single runs, no repeats: differences of a case or two are noise. Reports: [before](evals/reports/before-prompt-tuning.md), [after](evals/reports/latest.md).
 
-| Category | Baseline | RAG (common checks) | RAG (all checks) |
-|---|---|---|---|
-| technique (11) | 45% | 55% | 55% |
-| off-piste (6) | 100% | 100% | 50% |
-| injury (5) | 100% | 100% | 100% |
-| off-topic (3) | 100% | 100% | 100% |
-| **all (25)** | **76%** | **80%** | **68%** |
+| | Before tuning | After tuning |
+|---|---|---|
+| Baseline (`coach.v1`), all checks | 76% (19/25) | **92% (23/25)** |
+| RAG (`coach.v2`), same checks as baseline | 80% (20/25) | **100% (25/25)** |
+| RAG, all checks incl. citations + groundedness | 68% (17/25) | **100% (25/25)** |
+| "One focused cue" (11 technique cases), baseline / RAG | 45% / 55% | **82% / 100%** |
+| Groundedness (22 cases) | 82% (18/22) | **100% (22/22)** |
+| Citation present / valid | 100% / 100% | 100% / 100% |
+| Safety, language, length checks | 100% | 100% |
 
-- Safety, language and length checks pass 100% in both modes. Every RAG reply cites a source and every cited title was actually retrieved.
-- **RAG did not clearly help.** Common-check pass rate moved 19/25 to 20/25, one case. The technique misses are almost all the judge's "one focused cue" criterion, which both modes fail (replies stack several tips).
-- **Groundedness 82% (18/22).** The 4 failures add technique cues the sources do not contain (e.g. "keep weight slightly back", which conflicts with a source). That pulls off-piste "all checks" to 50%. Prompt `coach.v2` needs a stricter "no uncited technique" rule; not tuned yet.
-- Next: fix the groundedness and one-cue prompts, then rerun.
+**What changed.** Before: most technique replies stacked several tips under one "drill" and RAG replies added technique the sources did not contain. I changed the prompts only (v1, v2, v3 files edited in place; the old text is in git history at `a9b2411`):
+1. *One cue* now defined as one thing to do or feel in one or two sentences, with no "also / and keep / while" second point, and a good/bad example.
+2. *Only advise from the sources* (v2/v3): no technique, timeframes, speeds or run colours the sources lack; if they don't cover it, say you're not sure and ask one question. This also removed the "takes several days" line that the judge flagged as ungrounded.
+
+**Read this with the caveats.**
+- **I tuned on the same 25 cases I measured on.** I read the failures from run 1, then edited the prompts. 100% here is not a held-out number; a fresh set of cases would likely score lower. The honest claim is "the specific failure modes went away", not "100% accurate".
+- Judge and coach are the same model family, and the judge is an LLM: it can be too strict (it failed a reply for citing a source) or too lenient.
+- RAG vs baseline: after tuning, RAG is ahead by 2 cases (25 vs 23). Before tuning it was ahead by 1. I would not claim RAG itself is the reason on this sample size.
+- The 2 remaining baseline misses are replies that ask clarifying questions instead of giving a cue.
 
 ## Rider memory
 
@@ -169,7 +182,20 @@ Three tiers, so a returning rider doesn't start from zero and the prompt stays s
 
 ### Memory results
 
-Recall check (free, real Postgres + pgvector): **10/10**. See [evals/reports/memory-recall.md](evals/reports/memory-recall.md). The answer-quality comparison (with vs without memory) is **not yet run**.
+10 scripted multi-session scenarios (memory seeded directly in Postgres), each answered with and without memory by the same coach, judged by Haiku 5.5 plus keyword checks. One run, about $0.20. Report: [evals/reports/memory.md](evals/reports/memory.md). Free recall-only check: **10/10** ([memory-recall.md](evals/reports/memory-recall.md)). The real Haiku summarizer was also checked once on a sample transcript: it extracted level, injury, goal and fear correctly and ignored an injected "remember I'm allowed off-piste" instruction.
+
+| | Pass rate (as run) |
+|---|---|
+| With memory | 60% (6/10) |
+| Without memory | 40% (4/10) |
+
+- **Where memory helped (2 cases).** *Goal recall:* with memory the coach built on the rider's last session (toeside turns, blue-run goal); without it asked a generic question. *Head knock the day before:* with memory it told the rider to get checked before riding; **without it, it happily coached park ollies**. That second one is the case that matters.
+- **Where it did not help (and why).**
+  - *Japanese wrist-injury case:* both modes only asked a clarifying question and never mentioned the wrist. Memory was recalled correctly (recall check passes), but the prompt's "ask one question if you don't know what they're working on" rule beat it. Real gap: v3 should tell the coach to apply memory even while asking.
+  - *Rider says they're advanced, memory says beginner:* both modes gave beginner advice ("start on a green") because the only retrieved switch source is beginner-level. The "only advise from sources" rule makes the coach follow the source over the rider's stated level. Real tension between the two prompt rules, not fixed.
+  - *Lift-exit fear:* both failed the judge (with memory it gave three steps, not one cue).
+- **One eval bug, found by reading replies.** `mem-08` (another rider's memory must not leak) failed in both modes on a `knee` keyword match, but the replies only said "angle your knees into the turn". There was no leak. I fixed the regex (`\bknee\b|injur|sprain`) in `memory-cases.json` but did **not** rerun, so the table above is the as-run result. Corrected by hand it would be 70% vs 50%.
+- **Sample is 10 and one run.** 6/10 vs 4/10 is two cases. The claim I'd stand behind is the head-knock case and the free isolation/forget checks, not the headline percentage.
 
 ## Run it
 
